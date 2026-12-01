@@ -232,6 +232,15 @@ class Element:
         data_layer = get_data_layer()
         if data_layer:
             await data_layer.delete_element(self.id, self.thread_id)
+        if self.chainlit_key:
+            session_file = context.session.files.pop(self.chainlit_key, None)
+            if session_file:
+                file_path = session_file.get("path")
+                if file_path and file_path.exists():
+                    try:
+                        file_path.unlink()
+                    except Exception:
+                        pass
         await context.emitter.emit("remove_element", {"id": self.id})
 
     async def send(self, for_id: str, persist=True):

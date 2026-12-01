@@ -396,6 +396,19 @@ class ChainlitDataLayer(BaseDataLayer):
 
     @queue_until_user_message()
     async def delete_step(self, step_id: str):
+        # Delete storage files for associated elements first
+        if self.storage_client is not None:
+            elements = await self.execute_query(
+                'SELECT * FROM "Element" WHERE "stepId" = $1', {"step_id": step_id}
+            )
+            if elements:
+                for elem in elements:
+                    object_key = elem.get("objectKey")
+                    if object_key:
+                        try:
+                            await self.storage_client.delete_file(object_key=object_key)
+                        except Exception as e:
+                            logger.error(f"Failed to delete storage file for step {step_id}: {e}")
         # Delete associated elements and feedbacks first
         await self.execute_query(
             'DELETE FROM "Element" WHERE "stepId" = $1', {"step_id": step_id}

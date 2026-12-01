@@ -267,6 +267,23 @@ class Message(MessageBase):
 
         super().__post_init__()
 
+    async def remove(self):
+        """
+        Remove the message and all associated elements from the UI and clean up their files.
+        """
+        # Clean up local files for all associated elements
+        for element in self.elements:
+            if element.chainlit_key:
+                session_file = context.session.files.pop(element.chainlit_key, None)
+                if session_file:
+                    file_path = session_file.get("path")
+                    if file_path and file_path.exists():
+                        try:
+                            file_path.unlink()
+                        except Exception:
+                            pass
+        return await super().remove()
+
     async def send(self):
         """
         Send the message to the UI and persist it in the cloud if a project ID is configured.

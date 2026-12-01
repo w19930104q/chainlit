@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import mimetypes
 import re
@@ -183,6 +184,21 @@ class BaseSession:
 
         self.files_dir.mkdir(exist_ok=True)
 
+        content_bytes: bytes
+        if path:
+            async with aiofiles.open(path, "rb") as src:
+                content_bytes = await src.read()
+        elif isinstance(content, str):
+            content_bytes = content.encode("utf-8")
+        else:
+            content_bytes = content
+
+        content_hash = hashlib.sha256(content_bytes).hexdigest()
+
+        for existing_id, existing_file in self.files.items():
+            if existing_file.get("content_hash") == content_hash:
+                return {"id": existing_id}
+
         file_id = str(uuid.uuid4())
 
         file_path = self.files_dir / file_id
@@ -193,18 +209,11 @@ class BaseSession:
             file_path = file_path.with_suffix(file_extension)
 
         if path:
-            # Copy the file from the given path
-            async with (
-                aiofiles.open(path, "rb") as src,
-                aiofiles.open(file_path, "wb") as dst,
-            ):
-                await dst.write(await src.read())
+            async with aiofiles.open(file_path, "wb") as dst:
+                await dst.write(content_bytes)
         elif content:
-            # Write the provided content to the file
             async with aiofiles.open(file_path, "wb") as buffer:
-                if isinstance(content, str):
-                    content = content.encode("utf-8")
-                await buffer.write(content)
+                await buffer.write(content_bytes)
 
         # Get the file size
         file_size = file_path.stat().st_size
@@ -215,6 +224,7 @@ class BaseSession:
             "name": name,
             "type": mime,
             "size": file_size,
+            "content_hash": content_hash,
         }
 
         return {"id": file_id}

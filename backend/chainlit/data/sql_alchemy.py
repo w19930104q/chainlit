@@ -422,6 +422,18 @@ class SQLAlchemyDataLayer(BaseDataLayer):
     async def delete_step(self, step_id: str):
         if self.show_logger:
             logger.info(f"SQLAlchemy: delete_step, step_id={step_id}")
+        # Fetch elements to delete their storage files first
+        if self.storage_provider is not None:
+            select_elements_query = """SELECT * FROM elements WHERE "forId" = :id"""
+            elements = await self.execute_sql(query=select_elements_query, parameters={"id": step_id})
+            if isinstance(elements, list):
+                for elem in elements:
+                    object_key = elem.get("objectKey") or elem.get("object_key")
+                    if object_key:
+                        try:
+                            await self.storage_provider.delete_file(object_key=object_key)
+                        except Exception as e:
+                            logger.error(f"Failed to delete storage file for step {step_id}: {e}")
         # Delete feedbacks/elements/steps
         feedbacks_query = """DELETE FROM feedbacks WHERE "forId" = :id"""
         elements_query = """DELETE FROM elements WHERE "forId" = :id"""

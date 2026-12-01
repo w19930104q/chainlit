@@ -327,6 +327,24 @@ class DynamoDBDataLayer(BaseDataLayer):
             "DynamoDB: delete_element thread=%s element=%s", thread_id, element_id
         )
 
+        # Delete the storage file first if storage provider is available
+        if self.storage_provider is not None:
+            response = self.client.get_item(
+                TableName=self.table_name,
+                Key={
+                    "PK": {"S": f"THREAD#{thread_id}"},
+                    "SK": {"S": f"ELEMENT#{element_id}"},
+                },
+            )
+            if "Item" in response:
+                item = self._deserialize_item(response["Item"])
+                object_key = item.get("objectKey") or item.get("object_key")
+                if object_key:
+                    try:
+                        await self.storage_provider.delete_file(object_key=object_key)
+                    except Exception as e:
+                        _logger.error(f"Failed to delete storage file for element {element_id}: {e}")
+
         self.client.delete_item(
             TableName=self.table_name,
             Key={
@@ -379,7 +397,57 @@ class DynamoDBDataLayer(BaseDataLayer):
     @queue_until_user_message()
     async def delete_step(self, step_id: str):
         thread_id = self.context.session.thread_id
-        _logger.info("DynamoDB: delete_feedback thread=%s step=%s", thread_id, step_id)
+        _logger.info("DynamoDB: delete_step thread=%s step=%s", thread_id, step_id)
+
+        # Query for elements associated with this step and delete their storage files
+        if self.storage_provider is not None:
+            response = self.client.query(
+                TableName=self.table_name,
+                KeyConditionExpression="PK = :pk AND begins_with(SK, :sk_prefix)",
+                ExpressionAttributeValues={
+                    ":pk": {"S": f"THREAD#{thread_id}"},
+                    ":sk_prefix": {"S": "ELEMENT#"},
+                },
+            )
+            items = response.get("Items", [])
+            for raw_item in items:
+                item = self._deserialize_item(raw_item)
+                if item.get("forId") == step_id or item.get("for_id") == step_id:
+                    object_key = item.get("objectKey") or item.get("object_key")
+                    if object_key:
+                        try:
+                            await self.storage_provider.delete_file(object_key=object_key)
+                        except Exception as e:
+                            _logger.error(f"Failed to delete storage file for element {item.get('id')}: {e}")
+                    # Delete the element item
+                    self.client.delete_item(
+                        TableName=self.table_name,
+                        Key={
+                            "PK": {"S": f"THREAD#{thread_id}"},
+                            "SK": {"S": f"ELEMENT#{item['id']}"},
+                        },
+                    )
+
+        # Delete feedbacks associated with this step
+        response = self.client.query(
+            TableName=self.table_name,
+            KeyConditionExpression="PK = :pk AND begins_with(SK, :sk_prefix)",
+            ExpressionAttributeValues={
+                ":pk": {"S": f"THREAD#{thread_id}"},
+                ":sk_prefix": {"S": "FEEDBACK#"},
+            },
+        )
+        feedback_items = response.get("Items", [])
+        for raw_item in feedback_items:
+            item = self._deserialize_item(raw_item)
+            if item.get("forId") == step_id:
+                self.client.delete_item(
+                    TableName=self.table_name,
+                    Key={
+                        "PK": {"S": f"THREAD#{thread_id}"},
+                        "SK": {"S": f"FEEDBACK#{item['id']}"},
+                    },
+                )
 
         self.client.delete_item(
             TableName=self.table_name,
