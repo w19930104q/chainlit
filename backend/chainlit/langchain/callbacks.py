@@ -566,7 +566,7 @@ class LangchainTracer(AsyncBaseTracer, GenerationHelper, FinalStreamHelper):
         step.tags = run.tags
         self.steps[str(run.id)] = step
 
-        await step.send()
+        await step._emit()
 
     async def _on_run_update(self, run: Run) -> None:
         """Process a run upon update."""

@@ -84,7 +84,7 @@ class LlamaIndexCallbackHandler(TokenCountingHandler):
         self.steps[event_id] = step
         step.start = utc_now()
         step.input = step_input or {}
-        context_var.get().loop.create_task(step.send())
+        context_var.get().loop.create_task(step._emit())
         return event_id
 
     def on_event_end(

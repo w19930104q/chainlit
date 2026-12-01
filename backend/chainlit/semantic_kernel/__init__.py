@@ -104,7 +104,6 @@ class SemanticKernelFilter(BaseModel):
             type="tool", name=context.function.fully_qualified_name
         ) as step:
             step.input = self.parse_arguments(context.arguments)
-            await step.send()
             await next(context)
             if context.result:
                 step.output = context.result.value

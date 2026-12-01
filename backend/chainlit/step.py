@@ -358,6 +358,23 @@ class Step:
 
         return True
 
+    async def _emit(self):
+        """
+        Emit the step to the frontend WITHOUT persisting to the data layer.
+        Used for the initial appearance of a step (e.g. from __aenter__) so
+        that incomplete steps never reach the database. Persistence is deferred
+        to update() which fires on __aexit__.
+        """
+        step_dict = self.to_dict()
+
+        tasks = [el.send(for_id=self.id) for el in self.elements]
+        await asyncio.gather(*tasks)
+
+        if not check_add_step_in_cot(self):
+            await context.emitter.send_step(stub_step(self))
+        else:
+            await context.emitter.send_step(step_dict)
+
     async def remove(self):
         """
         Remove a step already sent to the UI.
@@ -465,7 +482,7 @@ class Step:
             if parent_step:
                 self.parent_id = parent_step.id
         local_steps.set(previous_steps + [self])
-        await self.send()
+        await self._emit()
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
@@ -493,7 +510,7 @@ class Step:
                 self.parent_id = parent_step.id
         local_steps.set(previous_steps + [self])
 
-        asyncio.create_task(self.send())
+        asyncio.create_task(self._emit())
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb):
