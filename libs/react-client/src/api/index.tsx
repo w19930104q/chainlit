@@ -208,9 +208,10 @@ export class ChainlitAPI extends APIBase {
 
   async setFeedback(
     feedback: IFeedback,
-    sessionId: string
+    sessionId: string,
+    signal?: AbortSignal
   ): Promise<{ success: boolean; feedbackId: string }> {
-    const res = await this.put(`/feedback`, { feedback, sessionId });
+    const res = await this.fetch('PUT', `/feedback`, { feedback, sessionId }, signal);
     return res.json();
   }
 

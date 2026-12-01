@@ -520,12 +520,12 @@ class SQLAlchemyDataLayer(BaseDataLayer):
         columns = ", ".join(f'"{key}"' for key in parameters.keys())
         values = ", ".join(f":{key}" for key in parameters.keys())
         updates = ", ".join(
-            f'"{key}" = :{key}' for key in parameters.keys() if key != "id"
+            f'"{key}" = EXCLUDED."{key}"' for key in parameters.keys() if key != "id"
         )
         query = f"""
             INSERT INTO feedbacks ({columns})
             VALUES ({values})
-            ON CONFLICT (id) DO UPDATE
+            ON CONFLICT ("forId", "threadId") DO UPDATE
             SET {updates};
         """
         await self.execute_sql(query=query, parameters=parameters)

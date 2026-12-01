@@ -71,8 +71,8 @@ const ReadOnlyThread = ({ id }: Props) => {
   }, [threadError]);
 
   const onFeedbackUpdated = useCallback(
-    async (message: IStep, onSuccess: () => void, feedback: IFeedback) => {
-      toast.promise(apiClient.setFeedback(feedback, sessionId), {
+    async (message: IStep, onSuccess: () => void, feedback: IFeedback, signal?: AbortSignal) => {
+      toast.promise(apiClient.setFeedback(feedback, sessionId, signal), {
         loading: 'Updating',
         success: (res) => {
           setSteps((prev) =>

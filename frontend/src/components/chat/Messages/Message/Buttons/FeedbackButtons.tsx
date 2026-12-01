@@ -1,6 +1,6 @@
 import { MessageContext } from '@/contexts/MessageContext';
 import { MessageCircle, ThumbsDown, ThumbsUp } from 'lucide-react';
-import { useCallback, useContext, useState } from 'react';
+import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { useRecoilValue } from 'recoil';
 
 import {
@@ -39,6 +39,17 @@ export function FeedbackButtons({ message }: FeedbackButtonsProps) {
   const [feedback, setFeedback] = useState<number | undefined>(
     message.feedback?.value
   );
+
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    setFeedback(message.feedback?.value);
+    setComment(message.feedback?.comment);
+  }, [message.id]);
+
+  useEffect(() => {
+    return () => abortRef.current?.abort();
+  }, []);
   const [comment, setComment] = useState<string | undefined>(
     message.feedback?.comment
   );
@@ -65,6 +76,9 @@ export function FeedbackButtons({ message }: FeedbackButtonsProps) {
           );
         }
       } else if (onFeedbackUpdated) {
+        abortRef.current?.abort();
+        const controller = new AbortController();
+        abortRef.current = controller;
         onFeedbackUpdated(
           message,
           () => {
@@ -77,7 +91,8 @@ export function FeedbackButtons({ message }: FeedbackButtonsProps) {
             threadId: message.threadId,
             value: newFeedback,
             comment: newComment
-          }
+          },
+          controller.signal
         );
       }
     },

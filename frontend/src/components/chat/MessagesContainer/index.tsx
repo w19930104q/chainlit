@@ -45,8 +45,8 @@ const MessagesContainer = ({ navigate }: Props) => {
   );
 
   const onFeedbackUpdated = useCallback(
-    async (message: IStep, onSuccess: () => void, feedback: IFeedback) => {
-      toast.promise(apiClient.setFeedback(feedback, sessionId), {
+    async (message: IStep, onSuccess: () => void, feedback: IFeedback, signal?: AbortSignal) => {
+      toast.promise(apiClient.setFeedback(feedback, sessionId, signal), {
         loading: t('chat.messages.feedback.status.updating'),
         success: (res) => {
           setMessages((prev) =>

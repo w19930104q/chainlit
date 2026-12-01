@@ -24,7 +24,8 @@ interface IMessageContext {
   onFeedbackUpdated?: (
     message: IStep,
     onSuccess: () => void,
-    feedback: IFeedback
+    feedback: IFeedback,
+    signal?: AbortSignal
   ) => void;
   onFeedbackDeleted?: (
     message: IStep,
