@@ -335,6 +335,8 @@ class WebsocketSession(BaseSession):
         self.thread_queues: Dict[str, ThreadQueue] = {}
         self.mcp_sessions = {}
 
+        self.pending_call_request_id: Optional[str] = None
+        self.pending_ask_request_id: Optional[str] = None
         match = (
             re.match(
                 r"^\s*([a-zA-Z0-9-]+)", environ.get("HTTP_ACCEPT_LANGUAGE", "en-US")

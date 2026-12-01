@@ -209,7 +209,25 @@ async def connect(sid: str, environ: WSGIEnvironment, auth: WebSocketSessionAuth
 async def connection_successful(sid):
     context = init_ws_context(sid)
 
-    await context.emitter.task_end()
+    # For restored sessions, cancel any in-flight ask/call that was blocked
+    # on the old (now-dead) socket. The cancelled coroutine's cleanup path
+    # (send_ask_user / send_call_fn) will itself emit task_end, timeout,
+    # and finally task_start, paired with process_message's task_end --
+    # leaving the loading counter at zero without racing with us.
+    if context.session.restored:
+        had_pending = (
+            context.session.pending_ask_request_id is not None
+            or context.session.pending_call_request_id is not None
+        )
+        if had_pending and context.session.current_task and not context.session.current_task.done():
+            context.session.current_task.cancel()
+        # Clear stale pending markers -- the cancelled coroutine will also
+        # clear them, but this is a safety net if the task was already done.
+        context.session.pending_ask_request_id = None
+        context.session.pending_call_request_id = None
+    else:
+        await context.emitter.task_end()
+
     await context.emitter.clear("clear_ask")
     await context.emitter.clear("clear_call_fn")
 
@@ -291,6 +309,11 @@ async def stop(sid):
     if session := WebsocketSession.get(sid):
         init_ws_context(session)
         await Message(content="Task manually stopped.").send()
+
+        # Clear pending request markers so that send_ask_user / send_call_fn
+        # do not send stale task_start after the task has been cancelled.
+        session.pending_ask_request_id = None
+        session.pending_call_request_id = None
 
         if session.current_task:
             session.current_task.cancel()

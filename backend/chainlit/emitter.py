@@ -319,17 +319,21 @@ class ChainlitEmitter(BaseChainlitEmitter):
     ):
         """Send a prompt to the UI and wait for a response."""
         parent_id = str(step_dict["parentId"])
+        request_id = str(uuid.uuid4())
+        self.session.pending_ask_request_id = request_id
+        task_paused = False
         try:
             if spec.type == "file":
                 self.session.files_spec[parent_id] = cast(AskFileSpec, spec)
 
             # Send the prompt to the UI
             user_res = await self.emit_call(
-                "ask", {"msg": step_dict, "spec": spec.to_dict()}, spec.timeout
+                "ask", {"msg": step_dict, "spec": spec.to_dict(), "request_id": request_id}, spec.timeout
             )  # type: Optional[Union["StepDict", "AskActionResponse", "AskElementResponse", List["FileReference"]]]
 
             # End the task temporarily so that the User can answer the prompt
             await self.task_end()
+            task_paused = True
 
             final_res: Optional[
                 Union[StepDict, AskActionResponse, AskElementResponse, List[FileDict]]
@@ -379,34 +383,58 @@ class ChainlitEmitter(BaseChainlitEmitter):
                     await self.init_thread(interaction=interaction)
 
             await self.clear("clear_ask")
+            self.session.pending_ask_request_id = None
             return final_res
         except TimeoutError as e:
+            self.session.pending_ask_request_id = None
+            await self.task_end()
+            task_paused = True
             await self.send_timeout("ask_timeout")
 
             if raise_on_timeout:
                 raise e
+        except asyncio.CancelledError:
+            self.session.pending_ask_request_id = None
+            await self.task_end()
+            task_paused = True
+            await self.send_timeout("ask_timeout")
+            raise
+        except Exception:
+            self.session.pending_ask_request_id = None
+            raise
         finally:
             if parent_id in self.session.files_spec:
                 del self.session.files_spec[parent_id]
-            await self.task_start()
+            if task_paused:
+                await self.task_start()
 
     async def send_call_fn(
         self, name: str, args: Dict[str, Any], timeout=300, raise_on_timeout=False
     ) -> Optional[Dict[str, Any]]:
-        """Stub method to send a call function event to the copilot and wait for a response."""
+        request_id = str(uuid.uuid4())
+        self.session.pending_call_request_id = request_id
         try:
             call_fn_res = await self.emit_call(
-                "call_fn", {"name": name, "args": args}, timeout
+                "call_fn", {"name": name, "args": args, "request_id": request_id}, timeout
             )  # type: Dict
 
+            self.session.pending_call_request_id = None
             await self.clear("clear_call_fn")
             return call_fn_res
         except TimeoutError as e:
+            self.session.pending_call_request_id = None
             await self.send_timeout("call_fn_timeout")
 
             if raise_on_timeout:
                 raise e
             return None
+        except asyncio.CancelledError:
+            self.session.pending_call_request_id = None
+            await self.send_timeout("call_fn_timeout")
+            raise
+        except Exception:
+            self.session.pending_call_request_id = None
+            raise
 
     def update_token_count(self, count: int):
         """Update the token count for the UI."""
