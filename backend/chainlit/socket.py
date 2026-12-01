@@ -213,11 +213,86 @@ async def connection_successful(sid):
     await context.emitter.clear("clear_ask")
     await context.emitter.clear("clear_call_fn")
 
-    if context.session.restored and not context.session.has_first_interaction:
-        if config.code.on_chat_start and not context.session.chat_started:
-            context.session.chat_started = True
-            task = asyncio.create_task(config.code.on_chat_start())
-            context.session.current_task = task
+    if context.session.restored:
+        if not context.session.has_first_interaction:
+            if (
+                config.code.on_chat_start
+                and not context.session.chat_started
+            ):
+                context.session.chat_started = True
+                task = asyncio.create_task(config.code.on_chat_start())
+                context.session.current_task = task
+            return
+
+        # Session had first interaction - resume thread if applicable
+        if (
+            context.session.thread_id_to_resume
+            and config.code.on_chat_resume
+        ):
+            thread = await resume_thread(context.session)
+            if thread:
+                context.session.has_first_interaction = True
+                await context.emitter.emit(
+                    "first_interaction",
+                    {
+                        "interaction": "resume",
+                        "thread_id": thread.get("id"),
+                    },
+                )
+                await config.code.on_chat_resume(thread)
+
+                for step in thread.get("steps", []):
+                    if "message" in step["type"]:
+                        chat_context.add(Message.from_dict(step))
+
+                await context.emitter.resume_thread(thread)
+
+                # Replay any chat_context messages not in the persisted
+                # thread (in-progress steps that haven't been persisted yet)
+                persisted_ids = {
+                    step["id"] for step in thread.get("steps", [])
+                }
+                for message in chat_context.get():
+                    if message.id not in persisted_ids:
+                        step_dict = message.to_dict()
+                        if message.streaming:
+                            await context.emitter.stream_start(step_dict)
+                            if message.output:
+                                await context.emitter.send_token(
+                                    id=message.id,
+                                    token=message.output,
+                                    is_sequence=True,
+                                )
+                        else:
+                            await context.emitter.send_step(step_dict)
+
+                return
+            else:
+                await context.emitter.send_resume_thread_error(
+                    "Thread not found."
+                )
+                return
+
+        # Restored session with first interaction but no thread to resume.
+        # Replay all chat_context messages to the reconnected client.
+        for message in chat_context.get():
+            step_dict = message.to_dict()
+            if message.streaming:
+                await context.emitter.stream_start(step_dict)
+                if message.output:
+                    await context.emitter.send_token(
+                        id=message.id, token=message.output, is_sequence=True
+                    )
+            else:
+                await context.emitter.send_step(step_dict)
+
+        # If a task is currently running, notify the client
+        if (
+            context.session.current_task
+            and not context.session.current_task.done()
+        ):
+            await context.emitter.task_start()
+
         return
 
     if context.session.thread_id_to_resume and config.code.on_chat_resume:

@@ -1,10 +1,10 @@
 import { cn } from '@/lib/utils';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { RouterProvider } from 'react-router-dom';
-import { useRecoilValue } from 'recoil';
+import { useRecoilValue, useSetRecoilState } from 'recoil';
 import { router } from 'router';
 
-import { useAuth, useChatSession, useConfig } from '@chainlit/react-client';
+import { sessionIdState, useAuth, useChatSession, useConfig } from '@chainlit/react-client';
 
 import ChatSettingsModal from './components/ChatSettings';
 import { ThemeProvider } from './components/ThemeProvider';
@@ -12,6 +12,7 @@ import { Loader } from '@/components/Loader';
 import { Toaster } from '@/components/ui/sonner';
 
 import { userEnvState } from 'state/user';
+import { v4 as uuidv4 } from 'uuid';
 
 declare global {
   interface Window {
@@ -27,11 +28,25 @@ declare global {
 function App() {
   const { config } = useConfig();
 
-  const { isAuthenticated, data, isReady } = useAuth();
+  const { isAuthenticated, data, isReady, user } = useAuth();
   const userEnv = useRecoilValue(userEnvState);
   const { connect, chatProfile, setChatProfile } = useChatSession();
+  const setSessionId = useSetRecoilState(sessionIdState);
 
   const configLoaded = !!config;
+  const prevUserIdentifier = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    const currentIdentifier = user?.identifier;
+
+    if (
+      prevUserIdentifier.current !== undefined &&
+      prevUserIdentifier.current !== currentIdentifier
+    ) {
+      setSessionId(uuidv4());
+    }
+    prevUserIdentifier.current = currentIdentifier;
+  }, [user, setSessionId]);
 
   const chatProfileOk = configLoaded
     ? config.chatProfiles.length
